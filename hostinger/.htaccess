@@ -1,0 +1,6 @@
+# Bloqueia acesso público a arquivos sensíveis (config, banco SQLite, dados internos, logs)
+<FilesMatch "(^config\.php$|^config\.example\.php$|^db\.php$|^airports\.json$|\.(sqlite|sqlite3|db|log|bak|md)$|^\.)">
+    Require all denied
+</FilesMatch>
+
+Options -Indexes

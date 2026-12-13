@@ -1,0 +1,29 @@
+# Ambiente virtual e Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.mypy_cache/
+.pytest_cache/
+
+# Segredos e variáveis locais
+.env
+hostinger/config.php
+hostinger/*.sqlite
+hostinger/*.sqlite-*
+hostinger_upload.zip
+
+# Logs e banco de dados local
+logs/
+*.log
+historico_voos.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# IDE / Sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

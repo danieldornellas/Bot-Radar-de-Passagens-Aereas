@@ -1,0 +1,164 @@
+name: Monitor de Passagens Aéreas
+
+on:
+  schedule:
+    # Executa todos os dias às 08:00 e 20:00 no horário de Brasília (UTC-3 => 11:00 e 23:00 UTC).
+    # Nota: Para 08:00 e 20:00 em Lisboa (UTC+0), use "0 8,20 * * *".
+    - cron: "0 11,23 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Executar em modo simulado (--dry-run)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      enviar_relatorio:
+        description: "Forçar envio do relatório resumido agora (--enviar-relatorio)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      enviar_grafico:
+        description: "Gerar e enviar gráfico de preços (--enviar-grafico)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      apenas_grafico:
+        description: "Gerar apenas o gráfico sem novas buscas (--apenas-grafico)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      chat_id:
+        description: "Opcional: executar apenas para um chat_id específico"
+        required: false
+        default: ""
+        type: string
+      monitor_id:
+        description: "Opcional: executar apenas para um monitor_id específico"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: historico-voos-db
+  cancel-in-progress: false
+
+jobs:
+  monitorar-voos:
+    # Só executa no agendamento quando a variável de repositório ATIVAR_MONITOR='true' estiver definida
+    # (evita execuções acidentais em forks ou repositórios de portfólio).
+    if: github.event_name == 'workflow_dispatch' || vars.ATIVAR_MONITOR == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v5
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Executar varredura de passagens
+        env:
+          ORIGEM: ${{ vars.ORIGEM || 'GRU' }}
+          DESTINO: ${{ vars.DESTINO || 'LIS' }}
+          DATA_IDA_INICIO: ${{ vars.DATA_IDA_INICIO || '2027-08-01' }}
+          DATA_IDA_FIM: ${{ vars.DATA_IDA_FIM || '2027-10-31' }}
+          DURACAO_DIAS: ${{ vars.DURACAO_DIAS || '15' }}
+          INTERVALO_DIAS: ${{ vars.INTERVALO_DIAS || '7' }}
+          DATA_IDA: ${{ vars.DATA_IDA }}
+          DATA_VOLTA: ${{ vars.DATA_VOLTA }}
+          MOEDA: ${{ vars.MOEDA || 'BRL' }}
+          PAIS: ${{ vars.PAIS || 'BR' }}
+          IDIOMA: ${{ vars.IDIOMA || 'pt-BR' }}
+          ADULTOS: ${{ vars.ADULTOS || '1' }}
+          CLASSE: ${{ vars.CLASSE || 'economy' }}
+          PRECO_ALVO: ${{ vars.PRECO_ALVO || '3500.00' }}
+          SCRAPER_PROVIDER: ${{ vars.SCRAPER_PROVIDER || 'fast_flights' }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          PAUSA_ENTRE_CONSULTAS: ${{ vars.PAUSA_ENTRE_CONSULTAS || '1.5' }}
+          NOTIFICACAO_CANAL: ${{ vars.NOTIFICACAO_CANAL || 'telegram' }}
+          RELATORIO_PERIODICO_DIAS: ${{ vars.RELATORIO_PERIODICO_DIAS || '3' }}
+          GRAFICO_PERIODICO_DIAS: ${{ vars.GRAFICO_PERIODICO_DIAS || '15' }}
+          GRAFICO_MINIMO_DIAS: ${{ vars.GRAFICO_MINIMO_DIAS || '7' }}
+          MAX_ROTAS_POR_USUARIO: ${{ vars.MAX_ROTAS_POR_USUARIO || '2' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          HOSTINGER_API_URL: ${{ secrets.HOSTINGER_API_URL }}
+          HOSTINGER_API_SECRET: ${{ secrets.HOSTINGER_API_SECRET }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || '587' }}
+          SMTP_USE_TLS: ${{ vars.SMTP_USE_TLS || 'true' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_DESTINATARIO: ${{ secrets.EMAIL_DESTINATARIO }}
+        run: |
+          ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          if [ "${{ inputs.enviar_relatorio }}" = "true" ]; then
+            ARGS="$ARGS --enviar-relatorio"
+          fi
+          if [ "${{ inputs.enviar_grafico }}" = "true" ]; then
+            ARGS="$ARGS --enviar-grafico"
+          fi
+          if [ "${{ inputs.apenas_grafico }}" = "true" ]; then
+            ARGS="$ARGS --apenas-grafico"
+          fi
+          if [ -n "${{ inputs.chat_id }}" ]; then
+            ARGS="$ARGS --chat-id ${{ inputs.chat_id }}"
+          fi
+          if [ -n "${{ inputs.monitor_id }}" ]; then
+            ARGS="$ARGS --monitor-id ${{ inputs.monitor_id }}"
+          fi
+          python main.py $ARGS
+
+      - name: Persistir histórico SQLite no repositório
+        if: always()
+        run: |
+          if [ -f historico_voos.db ]; then
+            cp historico_voos.db /tmp/historico_voos_novo.db
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git fetch origin main
+            git reset --hard origin/main
+            cp /tmp/historico_voos_novo.db historico_voos.db
+            git add -f historico_voos.db
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: atualiza historico_voos.db [skip ci]"
+              git push origin main
+            fi
+          fi
+
+      - name: Publicar log como artefato
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: monitor-logs-${{ github.run_id }}
+          path: logs/monitor.log
+          if-no-files-found: ignore
+          retention-days: 14
